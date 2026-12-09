@@ -1,0 +1,1500 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>台鐵 EMU900 模擬駕駛：建興國小站 ➔ 三村集會所站</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Noto Sans TC', sans-serif;
+      background-color: #0b0f17;
+      color: #f1f5f9;
+      user-select: none;
+      overflow-x: hidden;
+    }
+    .font-rail {
+      font-family: 'Share Tech Mono', 'Noto Sans TC', monospace;
+    }
+    .ctrl-btn:active {
+      transform: scale(0.96) translateY(2px);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-between p-3 md:p-5 bg-gradient-to-b from-[#0b0f17] via-[#111827] to-[#070a0f]">
+
+  <!-- 頂部路線與 ATP 資訊列 -->
+  <header class="w-full max-w-6xl flex flex-wrap items-center justify-between gap-3 bg-[#131a26]/95 border border-slate-700/80 rounded-2xl px-4 py-3 shadow-xl">
+    <div class="flex items-center gap-3">
+      <div class="px-3 py-1 rounded-md bg-amber-500/15 border border-amber-400/50 text-amber-300 font-rail font-bold text-sm tracking-wider">
+        TRA EMU900 • 屏潮／枋寮線
+      </div>
+      <div class="flex items-center gap-2 text-sm md:text-base font-bold">
+        <span class="text-emerald-400">建興國小站</span>
+        <span class="text-slate-400">──────➤</span>
+        <span class="text-amber-300">三村集會所站</span>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-3 md:gap-4 text-xs md:text-sm font-bold">
+      <div class="bg-slate-900 px-3 py-1.5 rounded-xl border border-slate-700/80 flex items-center gap-2">
+        <span class="text-slate-400">坡度／彎道</span>
+        <span id="hud-terrain" class="font-rail text-emerald-300 text-sm font-bold">平直路段</span>
+      </div>
+      <div class="bg-slate-900 px-3 py-1.5 rounded-xl border border-slate-700/80 flex items-center gap-2">
+        <span class="text-slate-400">距停車線</span>
+        <span id="hud-distance" class="font-rail text-sky-300 text-base font-bold">1200 m</span>
+      </div>
+      <div class="bg-slate-900 px-3 py-1.5 rounded-xl border border-slate-700/80 flex items-center gap-2">
+        <span class="text-slate-400">ATP 目標速限</span>
+        <span id="hud-speedlimit" class="font-rail text-amber-300 text-base font-bold">110 km/h</span>
+      </div>
+      <button onclick="toggleSound()" id="sound-btn" class="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 flex items-center justify-center text-base transition cursor-pointer" title="音效開關">
+        🔊
+      </button>
+    </div>
+  </header>
+
+  <!-- 主畫面 -->
+  <main class="w-full max-w-6xl my-3 flex flex-col gap-4">
+
+    <!-- 路線里程進度條 -->
+    <div class="bg-[#131a26]/90 border border-slate-800 rounded-2xl px-4 py-2.5 shadow-lg">
+      <div class="flex flex-wrap justify-between gap-1 text-[11px] md:text-xs font-bold mb-1.5">
+        <span class="text-emerald-400">🏫 建興國小站 (0m)</span>
+        <span class="text-lime-300">🥭 140m 上坡•芒果園</span>
+        <span class="text-sky-300">🌊 360m 右彎•台灣海峽</span>
+        <span class="text-cyan-300">⚓ 620m 下坡•枋寮漁港</span>
+        <span class="text-teal-300">🌴 800m 左彎•椰林與大武山</span>
+        <span class="text-amber-300">⚠️ 900m 進站限速 (40)</span>
+        <span class="text-rose-400">🏛️ 三村集會所 (1200m)</span>
+      </div>
+      <div class="relative w-full h-3 bg-slate-800 rounded-full overflow-visible border border-slate-700">
+        <div class="absolute top-0 bottom-0 bg-lime-500/20" style="left: 11.6%; width: 15%;"></div>
+        <div class="absolute top-0 bottom-0 bg-sky-500/20" style="left: 30%; width: 16.6%;"></div>
+        <div class="absolute top-0 bottom-0 bg-cyan-500/20" style="left: 51.6%; width: 15%;"></div>
+        <div class="absolute top-0 bottom-0 bg-teal-500/20" style="left: 66.6%; width: 8.4%;"></div>
+        <div class="absolute top-0 bottom-0 bg-amber-500/25 border-l-2 border-amber-400" style="left: 75%; width: 25%;"></div>
+        <div class="absolute -top-1 -bottom-1 w-1.5 bg-rose-500 rounded-full" style="left: 100%;"></div>
+        <div id="route-marker" class="absolute -top-2.5 -translate-x-1/2 transition-all duration-75 text-lg" style="left: 0%;">
+          🚆
+        </div>
+      </div>
+    </div>
+
+    <!-- 第一人稱駕駛室視窗（含車窗風景與寫實電聯車司機台儀表板） -->
+    <div class="relative w-full aspect-[16/8.2] min-h-[410px] rounded-3xl overflow-hidden border-2 border-slate-700 shadow-2xl bg-slate-950">
+      <canvas id="game-canvas" width="1100" height="560" class="w-full h-full block"></canvas>
+
+      <!-- 左上角：司機室運轉狀態列 -->
+      <div id="status-banner" class="absolute top-4 left-6 px-4 py-2 rounded-xl bg-slate-950/80 border border-slate-600/80 backdrop-blur-sm text-xs md:text-sm font-bold text-slate-200 flex items-center gap-2 z-10">
+        <span id="status-dot" class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+        <span id="status-text">司機室就緒：請按「加速」推向力行檔，駛離建興國小站</span>
+      </div>
+
+      <!-- 右上角：進站停車位置標尺 -->
+      <div id="dock-radar" class="hidden absolute top-4 right-6 w-56 bg-slate-950/90 border border-amber-400/60 rounded-2xl p-3 backdrop-blur-sm shadow-xl z-10">
+        <div class="text-[11px] font-bold text-amber-300 flex justify-between mb-1">
+          <span>📍 停車線對位 (Stop Marker)</span>
+          <span id="radar-diff" class="font-rail">-- m</span>
+        </div>
+        <div class="relative w-full h-4 bg-slate-800 rounded-full overflow-hidden border border-slate-600">
+          <div class="absolute top-0 bottom-0 bg-emerald-500/45 border-x border-emerald-400" style="left: 64%; width: 12%;"></div>
+          <div id="radar-cursor" class="absolute top-0 bottom-0 w-1.5 bg-amber-300" style="left: 10%;"></div>
+        </div>
+        <div class="flex justify-between text-[10px] text-slate-400 mt-1">
+          <span>未達</span>
+          <span class="text-emerald-400 font-bold">定點停車</span>
+          <span>冒進</span>
+        </div>
+      </div>
+
+      <!-- 開始遮罩 -->
+      <div id="start-overlay" class="absolute inset-0 bg-slate-950/80 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center z-20">
+        <div class="px-3 py-1 rounded-full bg-amber-500/15 border border-amber-400/40 text-amber-300 text-xs font-bold mb-2">
+          台鐵 EMU900 風格司機台 • 屏東枋寮海岸線
+        </div>
+        <h1 class="text-2xl md:text-4xl font-black text-white mb-2 tracking-wide">
+          建興國小站 <span class="text-amber-400">➔</span> 三村集會所站
+        </h1>
+        <p class="text-xs md:text-sm text-slate-300 max-w-xl mb-5 leading-relaxed">
+          坐在寫實電聯車司機台前，觀察窗外枋寮的 <strong class="text-lime-300">芒果園</strong>、<strong class="text-sky-300">台灣海峽</strong>、<strong class="text-cyan-300">枋寮漁港</strong> 與 <strong class="text-emerald-300">中央山脈</strong>，同時留意司機台上的<strong>速度表、主風缸／軔缸氣壓表、架線電壓表、ATP 速限燈號與制軔把手</strong>。900m 進站區限速 <strong>40 km/h</strong>，請在「三村集會所站」停止線前平穩煞停。
+        </p>
+        <button onclick="startGame()" class="px-8 py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 text-slate-950 font-black text-base md:text-lg shadow-lg transition transform hover:scale-105 cursor-pointer">
+          登車升弓•準備發車 ➔
+        </button>
+      </div>
+
+      <!-- 任務結算遮罩 -->
+      <div id="result-overlay" class="hidden absolute inset-0 bg-slate-950/85 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center z-20">
+        <div id="result-badge" class="text-4xl mb-2">🏆</div>
+        <h2 id="result-title" class="text-2xl md:text-3xl font-black text-white mb-1">定點停車完成！</h2>
+        <p id="result-desc" class="text-xs md:text-sm text-slate-300 max-w-md mb-4"></p>
+
+        <div class="grid grid-cols-3 gap-3 bg-slate-900 border border-slate-700 rounded-2xl p-4 w-full max-w-md mb-5">
+          <div>
+            <div class="text-[11px] text-slate-400">停車誤差</div>
+            <div id="res-error" class="font-rail text-lg font-bold text-amber-300">0.4 m</div>
+          </div>
+          <div>
+            <div class="text-[11px] text-slate-400">運轉時間</div>
+            <div id="res-time" class="font-rail text-lg font-bold text-sky-300">28.5 s</div>
+          </div>
+          <div>
+            <div class="text-[11px] text-slate-400">運轉評分</div>
+            <div id="res-score" class="font-rail text-lg font-bold text-emerald-400">98 分</div>
+          </div>
+        </div>
+
+        <button onclick="startGame()" class="px-7 py-3 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-500 hover:brightness-110 text-slate-950 font-black text-base shadow-lg transition cursor-pointer">
+          再次運轉 🔄
+        </button>
+      </div>
+    </div>
+
+    <!-- 底部控制台：寫實機械／數位雙模速度表 + 駕駛操控鍵 -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+
+      <!-- 左側：指針式速度表 + 制軔／牽引檔位狀態 -->
+      <div class="lg:col-span-5 bg-[#131a26] border border-slate-700/80 rounded-3xl p-4 flex items-center justify-between gap-4 shadow-xl">
+        <div class="relative w-32 h-32 flex-shrink-0 flex items-center justify-center">
+          <svg viewBox="0 0 140 140" class="w-full h-full">
+            <circle cx="70" cy="70" r="62" fill="#0b1019" stroke="#334155" stroke-width="5" />
+            <path d="M 22 102 A 54 54 0 1 1 118 102" fill="none" stroke="#475569" stroke-width="6" stroke-linecap="round" />
+            <path id="speed-arc" d="M 22 102 A 54 54 0 1 1 118 102" fill="none" stroke="#fbbf24" stroke-width="6" stroke-linecap="round"
+                  stroke-dasharray="235" stroke-dashoffset="235" class="transition-all duration-75" />
+            <g id="speed-needle" transform="translate(70,70) rotate(-130)">
+              <line x1="0" y1="8" x2="0" y2="-44" stroke="#f8fafc" stroke-width="3" stroke-linecap="round" />
+              <circle r="6" fill="#ef4444" />
+            </g>
+          </svg>
+        </div>
+
+        <div class="flex-1 flex flex-col justify-center">
+          <div class="text-xs font-bold text-slate-400 tracking-wider">列車時速 (SPEED)</div>
+          <div class="flex items-baseline gap-2">
+            <span id="speed-value" class="font-rail text-4xl md:text-5xl font-bold text-amber-300">0</span>
+            <span class="font-rail text-sm md:text-base font-bold text-slate-300">km/h</span>
+          </div>
+          <div id="gear-indicator" class="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-slate-900 border border-slate-700 text-xs font-bold text-slate-300 w-fit">
+            主控制器：N 檔（停車待命）
+          </div>
+        </div>
+      </div>
+
+      <!-- 右側：加速、減速、煞車操控鍵 -->
+      <div class="lg:col-span-7 bg-[#131a26] border border-slate-700/80 rounded-3xl p-4 flex flex-col justify-between shadow-xl">
+        <div class="grid grid-cols-3 gap-3 h-full">
+          <button id="btn-accel"
+                  onmousedown="setControl('accel', true)" onmouseup="setControl('accel', false)" onmouseleave="setControl('accel', false)"
+                  ontouchstart="event.preventDefault(); setControl('accel', true)" ontouchend="setControl('accel', false)"
+                  class="ctrl-btn rounded-2xl bg-slate-900 hover:bg-slate-800 border-2 border-emerald-500/60 flex flex-col items-center justify-center py-3 px-2 transition cursor-pointer">
+            <span class="text-2xl mb-0.5">⚡</span>
+            <span class="text-base md:text-lg font-black text-emerald-400">加速 (P)</span>
+            <span class="text-[11px] text-slate-400 font-rail mt-0.5">[W / ↑]</span>
+          </button>
+
+          <button id="btn-decel"
+                  onmousedown="setControl('decel', true)" onmouseup="setControl('decel', false)" onmouseleave="setControl('decel', false)"
+                  ontouchstart="event.preventDefault(); setControl('decel', true)" ontouchend="setControl('decel', false)"
+                  class="ctrl-btn rounded-2xl bg-slate-900 hover:bg-slate-800 border-2 border-amber-500/60 flex flex-col items-center justify-center py-3 px-2 transition cursor-pointer">
+            <span class="text-2xl mb-0.5">🔽</span>
+            <span class="text-base md:text-lg font-black text-amber-300">減速 (B1-B3)</span>
+            <span class="text-[11px] text-slate-400 font-rail mt-0.5">[S / ↓]</span>
+          </button>
+
+          <button id="btn-brake"
+                  onmousedown="setControl('brake', true)" onmouseup="setControl('brake', false)" onmouseleave="setControl('brake', false)"
+                  ontouchstart="event.preventDefault(); setControl('brake', true)" ontouchend="setControl('brake', false)"
+                  class="ctrl-btn rounded-2xl bg-slate-900 hover:bg-slate-800 border-2 border-rose-500/70 flex flex-col items-center justify-center py-3 px-2 transition cursor-pointer">
+            <span class="text-2xl mb-0.5">🛑</span>
+            <span class="text-base md:text-lg font-black text-rose-400">常用／緊軔</span>
+            <span class="text-[11px] text-slate-400 font-rail mt-0.5">[空白鍵 Space]</span>
+          </button>
+        </div>
+      </div>
+
+    </div>
+  </main>
+
+  <script>
+    // ==========================================
+    // 1. Web Audio API 動態合成音效引擎
+    // ==========================================
+    let audioCtx = null;
+    let motorOsc = null;
+    let motorGain = null;
+    let soundEnabled = true;
+
+    function initAudio() {
+      if (!audioCtx) {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AudioContext();
+        motorOsc = audioCtx.createOscillator();
+        motorGain = audioCtx.createGain();
+        motorOsc.type = 'sawtooth';
+        motorOsc.frequency.value = 55;
+        motorGain.gain.value = 0;
+
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.value = 420;
+
+        motorOsc.connect(filter);
+        filter.connect(motorGain);
+        motorGain.connect(audioCtx.destination);
+        motorOsc.start();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+    }
+
+    function toggleSound() {
+      soundEnabled = !soundEnabled;
+      document.getElementById('sound-btn').textContent = soundEnabled ? '🔊' : '🔇';
+      if (!soundEnabled && motorGain && audioCtx) {
+        motorGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.05);
+      } else if (soundEnabled) {
+        initAudio();
+      }
+    }
+
+    function updateMotorSound(speedKmh, isAccelerating) {
+      if (!soundEnabled || !audioCtx || !motorOsc || !motorGain) return;
+      const now = audioCtx.currentTime;
+      const targetFreq = 52 + (speedKmh / 110) * 165 + (isAccelerating ? 18 : 0);
+      const targetVol = gameState === 'playing' ? Math.min(0.08, 0.015 + (speedKmh / 110) * 0.055) : 0;
+      motorOsc.frequency.setTargetAtTime(targetFreq, now, 0.08);
+      motorGain.gain.setTargetAtTime(targetVol, now, 0.08);
+    }
+
+    function playBrakeHiss() {
+      if (!soundEnabled || !audioCtx) return;
+      const bufferSize = audioCtx.sampleRate * 0.12;
+      const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * (1 - i / bufferSize);
+      }
+      const noise = audioCtx.createBufferSource();
+      noise.buffer = buffer;
+
+      const filter = audioCtx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = 1800;
+
+      const gain = audioCtx.createGain();
+      gain.gain.value = 0.06;
+
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(audioCtx.destination);
+      noise.start();
+    }
+
+    function playArrivalChime(success) {
+      if (!soundEnabled || !audioCtx) return;
+      const notes = success ? [523.25, 659.25, 783.99, 1046.5] : [392.0, 349.23, 261.63];
+      notes.forEach((freq, idx) => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'triangle';
+        const t = audioCtx.currentTime + idx * 0.11;
+        osc.frequency.setValueAtTime(freq, t);
+        gain.gain.setValueAtTime(0.14, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(t);
+        osc.stop(t + 0.36);
+      });
+    }
+
+    // ==========================================
+    // 2. 路線幾何定義：彎道曲率 (curvature) 與坡度 (grade)
+    // ==========================================
+    const TOTAL_DISTANCE = 1200;
+    const SPEED_LIMIT_ZONE_START = 900;
+    const NORMAL_SPEED_LIMIT = 110;
+    const APPROACH_SPEED_LIMIT = 40;
+    const MAX_SPEED_KMH = 115;
+
+    function smoothBand(m, startM, endM, peakVal) {
+      if (m <= startM || m >= endM) return 0;
+      const mid = (startM + endM) * 0.5;
+      const half = (endM - startM) * 0.5;
+      const x = 1 - Math.abs(m - mid) / half;
+      const s = x * x * (3 - 2 * x);
+      return peakVal * s;
+    }
+
+    function getCurveAt(m) {
+      if (m < 90 || m > 1130) return 0;
+      const rightCurve1 = smoothBand(m, 340, 560, 0.00068);
+      const leftCurve1  = smoothBand(m, 770, 910, -0.00075);
+      return rightCurve1 + leftCurve1;
+    }
+
+    function getGradeAt(m) {
+      if (m < 80 || m > 1140) return 0;
+      const uphill1   = smoothBand(m, 130, 320, 0.045);
+      const downhill1 = smoothBand(m, 590, 770, -0.048);
+      return uphill1 + downhill1;
+    }
+
+    function sampleTrackOffset(z) {
+      const steps = 14;
+      const dz = z / steps;
+      let latOffset = 0;
+      let yawAngle = 0;
+      let elevOffset = 0;
+      let pitchAngle = 0;
+
+      for (let i = 0; i < steps; i++) {
+        const sampleM = distance + i * dz;
+        const curv = getCurveAt(sampleM);
+        const grade = getGradeAt(sampleM);
+
+        yawAngle += curv * dz;
+        latOffset += Math.sin(yawAngle) * dz;
+
+        pitchAngle += grade * 0.05 * dz;
+        elevOffset += Math.sin(pitchAngle) * dz * 12;
+      }
+
+      return { latOffset, elevOffset, yawAngle };
+    }
+
+    function getTerrainLabel(m) {
+      const curv = getCurveAt(m);
+      const grade = getGradeAt(m);
+      const tags = [];
+      if (grade > 0.012) tags.push('↗ 上坡');
+      else if (grade < -0.012) tags.push('↘ 下坡');
+      if (curv > 0.00018) tags.push('↪ 右彎');
+      else if (curv < -0.00018) tags.push('↩ 左彎');
+      return tags.length > 0 ? tags.join(' • ') : '— 平直路段';
+    }
+
+    // ==========================================
+    // 3. 遊戲物理常數與寫實氣軔／電氣狀態
+    // ==========================================
+    let gameState = 'ready';
+    let distance = 0;
+    let speedKmh = 0;
+    let elapsedTime = 0;
+    let lastTimestamp = 0;
+    let brakeSoundCooldown = 0;
+    let cabShakePhase = 0;
+
+    // 寫實電聯車儀表數值
+    let mainReservoirPsi = 115; // 主風缸氣壓 MR (約 110~120 psi)
+    let brakeCylinderPsi = 0;   // 軔缸氣壓 BC (0 ~ 64 psi)
+    let lineVoltageKv = 25.0;   // 電車線電壓 (台鐵 25kV AC 標稱值)
+
+    const controls = {
+      accel: false,
+      decel: false,
+      brake: false
+    };
+
+    let sparks = [];
+
+    function setControl(key, active) {
+      controls[key] = active;
+      const btnMap = {
+        accel: 'btn-accel',
+        decel: 'btn-decel',
+        brake: 'btn-brake'
+      };
+      const el = document.getElementById(btnMap[key]);
+      if (el) {
+        if (active) el.classList.add('ring-2', 'ring-amber-300', 'brightness-110');
+        else el.classList.remove('ring-2', 'ring-amber-300', 'brightness-110');
+      }
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (['ArrowUp', 'ArrowDown', 'Space', ' '].includes(e.key)) {
+        e.preventDefault();
+      }
+      if (gameState !== 'playing') return;
+      const k = e.key.toLowerCase();
+      if (k === 'w' || e.key === 'ArrowUp') setControl('accel', true);
+      if (k === 's' || e.key === 'ArrowDown') setControl('decel', true);
+      if (e.code === 'Space') setControl('brake', true);
+    });
+
+    window.addEventListener('keyup', (e) => {
+      const k = e.key.toLowerCase();
+      if (k === 'w' || e.key === 'ArrowUp') setControl('accel', false);
+      if (k === 's' || e.key === 'ArrowDown') setControl('decel', false);
+      if (e.code === 'Space') setControl('brake', false);
+    });
+
+    function startGame() {
+      initAudio();
+      distance = 0;
+      speedKmh = 0;
+      elapsedTime = 0;
+      mainReservoirPsi = 116;
+      brakeCylinderPsi = 0;
+      lineVoltageKv = 25.0;
+      sparks = [];
+      controls.accel = false;
+      controls.decel = false;
+      controls.brake = false;
+      gameState = 'playing';
+
+      document.getElementById('start-overlay').classList.add('hidden');
+      document.getElementById('result-overlay').classList.add('hidden');
+      lastTimestamp = performance.now();
+    }
+
+    // ==========================================
+    // 4. 物理更新與車站判定
+    // ==========================================
+    function updatePhysics(dt) {
+      if (gameState !== 'playing') {
+        brakeCylinderPsi = Math.max(0, brakeCylinderPsi - dt * 25);
+        return;
+      }
+      elapsedTime += dt;
+
+      // 更新氣壓與架線電壓（隨牽引負載微幅波動）
+      const targetBc = controls.brake ? 62 : (controls.decel ? 24 : 0);
+      brakeCylinderPsi += (targetBc - brakeCylinderPsi) * Math.min(1, dt * 7);
+
+      if (brakeCylinderPsi > 2) {
+        mainReservoirPsi = Math.max(102, mainReservoirPsi - brakeCylinderPsi * 0.015 * dt);
+      } else {
+        mainReservoirPsi = Math.min(118, mainReservoirPsi + 1.8 * dt);
+      }
+
+      const loadDrop = controls.accel ? 0.65 : 0;
+      const targetKv = 25.0 - loadDrop + Math.sin(elapsedTime * 2.1) * 0.12;
+      lineVoltageKv += (targetKv - lineVoltageKv) * Math.min(1, dt * 4);
+
+      const inApproachZone = distance >= SPEED_LIMIT_ZONE_START;
+      const currentGrade = getGradeAt(distance);
+
+      let accelRate = 0;
+      if (controls.accel) accelRate += 26;
+      if (controls.decel) accelRate -= 18;
+      if (controls.brake) {
+        accelRate -= 48;
+        brakeSoundCooldown -= dt;
+        if (speedKmh > 8 && brakeSoundCooldown <= 0) {
+          playBrakeHiss();
+          brakeSoundCooldown = 0.14;
+        }
+      }
+
+      const gravityAccel = -currentGrade * 210;
+      accelRate += gravityAccel;
+
+      if (!controls.accel && !controls.decel && !controls.brake && speedKmh > 0) {
+        accelRate -= 2.2;
+      }
+
+      speedKmh += accelRate * dt;
+      if (speedKmh < 0) speedKmh = 0;
+      if (speedKmh > MAX_SPEED_KMH) speedKmh = MAX_SPEED_KMH;
+
+      const speedMps = speedKmh * (1000 / 3600);
+      distance += speedMps * dt;
+      cabShakePhase += dt * (12 + speedKmh * 0.45);
+
+      if (controls.brake && speedKmh > 10 && Math.random() < 0.65) {
+        const side = Math.random() < 0.5 ? -1 : 1;
+        sparks.push({
+          x: 550 + side * (75 + Math.random() * 45),
+          y: 410 + Math.random() * 20,
+          vx: side * (160 + Math.random() * 180),
+          vy: 70 + Math.random() * 90,
+          life: 0.32 + Math.random() * 0.18,
+          color: '#fb7185'
+        });
+      }
+
+      sparks.forEach(s => {
+        s.x += s.vx * dt;
+        s.y += s.vy * dt;
+        s.life -= dt;
+      });
+      sparks = sparks.filter(s => s.life > 0);
+
+      const terrainEl = document.getElementById('hud-terrain');
+      const terrainStr = getTerrainLabel(distance);
+      terrainEl.textContent = terrainStr;
+      if (currentGrade > 0.012) terrainEl.className = 'font-rail text-cyan-300 text-sm font-bold';
+      else if (currentGrade < -0.012) terrainEl.className = 'font-rail text-sky-300 text-sm font-bold';
+      else if (Math.abs(getCurveAt(distance)) > 0.00018) terrainEl.className = 'font-rail text-amber-300 text-sm font-bold';
+      else terrainEl.className = 'font-rail text-emerald-300 text-sm font-bold';
+
+      const limitEl = document.getElementById('hud-speedlimit');
+      const statusText = document.getElementById('status-text');
+      const statusDot = document.getElementById('status-dot');
+
+      if (inApproachZone) {
+        limitEl.textContent = '40 km/h';
+        limitEl.className = 'font-rail text-rose-400 text-base font-bold animate-pulse';
+      } else {
+        limitEl.textContent = '110 km/h';
+        limitEl.className = 'font-rail text-amber-300 text-base font-bold';
+      }
+
+      if (controls.brake && speedKmh > 0.5) {
+        statusText.textContent = '軔缸充氣制動中：注意控制減速度，對準紅色停車線';
+        statusDot.className = 'w-2.5 h-2.5 rounded-full bg-rose-500';
+      } else if (inApproachZone && speedKmh > APPROACH_SPEED_LIMIT) {
+        statusText.textContent = 'ATP 速限警示：進站區限速 40 km/h，請施加常用軔機減速';
+        statusDot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400';
+      } else if (distance >= 520 && distance <= 740) {
+        statusText.textContent = '行經枋寮漁港與海岸段：注意海風與側向地形起伏';
+        statusDot.className = 'w-2.5 h-2.5 rounded-full bg-sky-400';
+      } else if (distance >= 120 && distance <= 360) {
+        statusText.textContent = '通過枋寮芒果園爬坡段：留意坡度對牽引力的影響';
+        statusDot.className = 'w-2.5 h-2.5 rounded-full bg-lime-400';
+      } else if (currentGrade > 0.015) {
+        statusText.textContent = '上坡路段運轉中：坡度阻力增加，維持適當牽引力';
+        statusDot.className = 'w-2.5 h-2.5 rounded-full bg-cyan-400';
+      } else if (currentGrade < -0.015) {
+        statusText.textContent = '下坡路段運轉中：列車受重力助滑，適時減速控車';
+        statusDot.className = 'w-2.5 h-2.5 rounded-full bg-sky-400';
+      } else if (Math.abs(getCurveAt(distance)) > 0.00018) {
+        statusText.textContent = getCurveAt(distance) > 0
+          ? '進入右側彎道，前方為枋寮海岸線'
+          : '進入左側彎道，前方眺望中央山脈';
+        statusDot.className = 'w-2.5 h-2.5 rounded-full bg-amber-300';
+      } else if (controls.accel) {
+        statusText.textContent = '牽引馬達出力中，平穩加速前往三村集會所站';
+        statusDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400';
+      } else if (controls.decel) {
+        statusText.textContent = '電軔／再生制動減速中...';
+        statusDot.className = 'w-2.5 h-2.5 rounded-full bg-amber-300';
+      } else {
+        statusText.textContent = distance < 100
+          ? '已駛離建興國小站，沿線前往三村集會所站'
+          : '惰行運轉中，留意 900m 進站速限 40 km/h';
+        statusDot.className = 'w-2.5 h-2.5 rounded-full bg-sky-400';
+      }
+
+      const radar = document.getElementById('dock-radar');
+      const remaining = TOTAL_DISTANCE - distance;
+      if (remaining <= 260 && remaining >= -40) {
+        radar.classList.remove('hidden');
+        const pct = Math.max(2, Math.min(98, 70 - (remaining / 260) * 65));
+        document.getElementById('radar-cursor').style.left = `${pct}%`;
+        const diffEl = document.getElementById('radar-diff');
+        if (remaining > 0) {
+          diffEl.textContent = `前 ${remaining.toFixed(1)} m`;
+          diffEl.className = 'font-rail text-amber-300';
+        } else {
+          diffEl.textContent = `超 ${Math.abs(remaining).toFixed(1)} m`;
+          diffEl.className = 'font-rail text-rose-400';
+        }
+      } else {
+        radar.classList.add('hidden');
+      }
+
+      if ((distance >= 1140 && speedKmh < 1.2) || distance >= TOTAL_DISTANCE + 35) {
+        finishTrip();
+      }
+    }
+
+    function finishTrip() {
+      gameState = 'finished';
+      updateMotorSound(0, false);
+
+      const errorMeters = Math.abs(TOTAL_DISTANCE - distance);
+      const isPerfect = errorMeters <= 3.5 && distance <= TOTAL_DISTANCE + 8;
+      const isGood = errorMeters <= 12 && distance <= TOTAL_DISTANCE + 20;
+
+      let score = 0;
+      let title = '';
+      let desc = '';
+      let badge = '';
+
+      if (isPerfect) {
+        score = Math.max(85, Math.round(100 - errorMeters * 3));
+        badge = '🏆';
+        title = '定點停車精準！三村集會所站抵達';
+        desc = '制軔時機與停車線對位相當精準，順利完成本次運轉。';
+        playArrivalChime(true);
+      } else if (isGood) {
+        score = Math.max(60, Math.round(80 - errorMeters * 1.5));
+        badge = '👏';
+        title = '安全停靠三村集會所站';
+        desc = '已平穩停妥於月台區，再微調進站煞車點可更靠近停車線。';
+        playArrivalChime(true);
+      } else if (distance > TOTAL_DISTANCE + 20) {
+        score = 35;
+        badge = '😅';
+        title = '冒進停車線！超過三村集會所月台';
+        desc = '進站前建議於 900m 速限區就逐步減速，避免過站煞不住。';
+        playArrivalChime(false);
+      } else {
+        score = 50;
+        badge = '🚉';
+        title = '提前煞停在月台前';
+        desc = '已接近三村集會所站，可再往前推進一點更貼近停車線。';
+        playArrivalChime(true);
+      }
+
+      document.getElementById('result-badge').textContent = badge;
+      document.getElementById('result-title').textContent = title;
+      document.getElementById('result-desc').textContent = desc;
+      document.getElementById('res-error').textContent = `${errorMeters.toFixed(1)} m`;
+      document.getElementById('res-time').textContent = `${elapsedTime.toFixed(1)} s`;
+      document.getElementById('res-score').textContent = `${score} 分`;
+      document.getElementById('result-overlay').classList.remove('hidden');
+    }
+
+    // ==========================================
+    // 5. 速度表與路線進度條同步
+    // ==========================================
+    function updateHUD() {
+      const rem = Math.max(0, TOTAL_DISTANCE - distance);
+      document.getElementById('hud-distance').textContent = `${Math.round(rem)} m`;
+
+      const pct = Math.max(0, Math.min(100, (distance / TOTAL_DISTANCE) * 100));
+      document.getElementById('route-marker').style.left = `${pct}%`;
+
+      const displaySpeed = Math.round(speedKmh);
+      const speedEl = document.getElementById('speed-value');
+      speedEl.textContent = displaySpeed;
+
+      const activeLimit = distance >= SPEED_LIMIT_ZONE_START ? APPROACH_SPEED_LIMIT : NORMAL_SPEED_LIMIT;
+      if (speedKmh > activeLimit) {
+        speedEl.className = 'font-rail text-4xl md:text-5xl font-bold text-rose-400';
+      } else {
+        speedEl.className = 'font-rail text-4xl md:text-5xl font-bold text-amber-300';
+      }
+
+      const ratio = Math.min(1, speedKmh / MAX_SPEED_KMH);
+      const angle = -130 + ratio * 260;
+      document.getElementById('speed-needle').setAttribute('transform', `translate(70,70) rotate(${angle})`);
+      const dashOffset = 235 * (1 - ratio * 0.88);
+      document.getElementById('speed-arc').setAttribute('stroke-dashoffset', dashOffset);
+      document.getElementById('speed-arc').setAttribute('stroke', speedKmh > activeLimit ? '#fb7185' : '#fbbf24');
+
+      const gearEl = document.getElementById('gear-indicator');
+      if (controls.brake && speedKmh > 0.2) {
+        gearEl.textContent = '主控制器：EB / 常用軔機（制動中）';
+        gearEl.className = 'mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-rose-950/80 border border-rose-500/50 text-xs font-bold text-rose-300 w-fit';
+      } else if (controls.accel) {
+        gearEl.textContent = '主控制器：P 檔（牽引出力）';
+        gearEl.className = 'mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-950/80 border border-emerald-500/50 text-xs font-bold text-emerald-300 w-fit';
+      } else if (controls.decel) {
+        gearEl.textContent = '主控制器：B2 檔（電軔減速）';
+        gearEl.className = 'mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-950/80 border border-amber-500/50 text-xs font-bold text-amber-300 w-fit';
+      } else if (speedKmh > 0.2) {
+        gearEl.textContent = '主控制器：N 檔（惰行運轉）';
+        gearEl.className = 'mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-slate-900 border border-slate-600 text-xs font-bold text-sky-300 w-fit';
+      } else {
+        gearEl.textContent = '主控制器：N 檔（停車待命）';
+        gearEl.className = 'mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-slate-900 border border-slate-700 text-xs font-bold text-slate-300 w-fit';
+      }
+    }
+
+    // ==========================================
+    // 6. 第一人稱駕駛室視角 + 枋寮車窗風景 + 寫實司機台儀表板
+    // ==========================================
+    const canvas = document.getElementById('game-canvas');
+    const ctx = canvas.getContext('2d');
+
+    const VP_BASE_X = 550;
+    const HORIZON_BASE_Y = 205;
+    const CAMERA_HEIGHT = 2.4;
+    const FOCAL_LEN = 260;
+
+    function getDynamicViewParams() {
+      const lookAheadCurve = getCurveAt(distance + 45) + getCurveAt(distance + 95);
+      const lookAheadGrade = getGradeAt(distance + 35) + getGradeAt(distance + 80);
+      const vpX = VP_BASE_X - lookAheadCurve * 95000;
+      const horizonY = HORIZON_BASE_Y - lookAheadGrade * 620;
+      return { vpX, horizonY };
+    }
+
+    function projectTrackPoint(localWorldX, z, viewParams) {
+      const clampedZ = Math.max(0.8, z);
+      const scale = FOCAL_LEN / clampedZ;
+      const offset = sampleTrackOffset(clampedZ);
+      const trackElevScreenY = -offset.elevOffset * scale * 2.4;
+      const screenX = viewParams.vpX + (offset.latOffset + localWorldX) * scale;
+      const screenY = viewParams.horizonY + CAMERA_HEIGHT * scale + trackElevScreenY;
+      return { x: screenX, y: screenY, scale: scale };
+    }
+
+    function drawScene() {
+      const W = canvas.width;
+      const H = canvas.height;
+      ctx.clearRect(0, 0, W, H);
+
+      const viewParams = getDynamicViewParams();
+      const { vpX, horizonY } = viewParams;
+
+      const shakeY = speedKmh > 2 ? Math.sin(cabShakePhase) * Math.min(2.0, speedKmh / 50) : 0;
+      const shakeX = speedKmh > 2 ? Math.cos(cabShakePhase * 0.5) * Math.min(1.0, speedKmh / 80) : 0;
+
+      ctx.save();
+      ctx.translate(shakeX, shakeY);
+
+      // 1. 南台灣暮色與海天漸層天空
+      const skyGrad = ctx.createLinearGradient(0, 0, 0, Math.max(120, horizonY + 30));
+      skyGrad.addColorStop(0, '#070e1d');
+      skyGrad.addColorStop(0.55, '#132a4a');
+      skyGrad.addColorStop(0.85, '#1f4973');
+      skyGrad.addColorStop(1, '#395570');
+      ctx.fillStyle = skyGrad;
+      ctx.fillRect(-100, -100, W + 200, H + 200);
+
+      // 夕陽餘暉光暈（枋寮西向台灣海峽）
+      const sunX = vpX - 240;
+      const sunY = horizonY - 28;
+      const sunGlow = ctx.createRadialGradient(sunX, sunY, 4, sunX, sunY, 120);
+      sunGlow.addColorStop(0, 'rgba(253, 224, 71, 0.85)');
+      sunGlow.addColorStop(0.25, 'rgba(251, 146, 60, 0.35)');
+      sunGlow.addColorStop(1, 'rgba(251, 146, 60, 0)');
+      ctx.fillStyle = sunGlow;
+      ctx.beginPath();
+      ctx.arc(sunX, sunY, 120, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 2. 東側中央山脈／大武山遠山剪影
+      ctx.fillStyle = '#122436';
+      ctx.beginPath();
+      ctx.moveTo(vpX - 40, horizonY + 35);
+      for (let x = vpX - 40; x <= W + 180; x += 50) {
+        const ridge = Math.sin(x * 0.007 + 0.6) * 26 + Math.cos(x * 0.015) * 14;
+        const peakH = horizonY - 24 - Math.max(0, ridge);
+        ctx.lineTo(x, peakH);
+      }
+      ctx.lineTo(W + 140, horizonY + 35);
+      ctx.closePath();
+      ctx.fill();
+
+      // 3. 西側台灣海峽海面
+      const seaFarL = projectTrackPoint(-140, 220, viewParams);
+      const seaFarR = projectTrackPoint(-2.6, 220, viewParams);
+      const seaNearL = projectTrackPoint(-140, 2.2, viewParams);
+      const seaNearR = projectTrackPoint(-2.6, 2.2, viewParams);
+
+      const seaGrad = ctx.createLinearGradient(0, horizonY - 10, 0, H);
+      seaGrad.addColorStop(0, '#0c4a6e');
+      seaGrad.addColorStop(0.5, '#0369a1');
+      seaGrad.addColorStop(1, '#082f49');
+      ctx.fillStyle = seaGrad;
+      ctx.beginPath();
+      ctx.moveTo(seaFarL.x, seaFarL.y);
+      ctx.lineTo(seaFarR.x, seaFarR.y);
+      ctx.lineTo(seaNearR.x, seaNearR.y);
+      ctx.lineTo(seaNearL.x, seaNearL.y);
+      ctx.closePath();
+      ctx.fill();
+
+      // 海面波光與浪花線
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.25)';
+      ctx.lineWidth = 1.5;
+      for (let z = 12; z <= 140; z += 14) {
+        const waveOffset = Math.sin(distance * 0.12 + z * 0.25) * 4;
+        const wL = projectTrackPoint(-36 + waveOffset, z, viewParams);
+        const wR = projectTrackPoint(-4.5 + waveOffset, z, viewParams);
+        ctx.beginPath();
+        ctx.moveTo(wL.x, wL.y);
+        ctx.lineTo(wR.x, wR.y);
+        ctx.stroke();
+      }
+
+      // 4. 東側陸地
+      const landGrad = ctx.createLinearGradient(0, horizonY - 20, 0, H + 40);
+      landGrad.addColorStop(0, '#10261e');
+      landGrad.addColorStop(0.4, '#143324');
+      landGrad.addColorStop(1, '#0b1b15');
+      ctx.fillStyle = landGrad;
+      ctx.fillRect(-100, horizonY - 20, W + 200, H - horizonY + 120);
+
+      // 重繪海面覆蓋左側
+      ctx.fillStyle = seaGrad;
+      ctx.beginPath();
+      ctx.moveTo(seaFarL.x, seaFarL.y);
+      ctx.lineTo(seaFarR.x, seaFarR.y);
+      ctx.lineTo(seaNearR.x, seaNearR.y);
+      ctx.lineTo(seaNearL.x, seaNearL.y);
+      ctx.closePath();
+      ctx.fill();
+
+      // 5. 分段繪製彎曲與起伏的道碴、枕木與雙軌
+      const segmentZList = [];
+      for (let z = 240; z >= 2.2; z -= 8) {
+        segmentZList.push(z);
+      }
+      segmentZList.push(2.0);
+
+      for (let i = 0; i < segmentZList.length - 1; i++) {
+        const zFar = segmentZList[i];
+        const zNear = segmentZList[i + 1];
+        const fl = projectTrackPoint(-2.5, zFar, viewParams);
+        const fr = projectTrackPoint(2.5, zFar, viewParams);
+        const nl = projectTrackPoint(-2.5, zNear, viewParams);
+        const nr = projectTrackPoint(2.5, zNear, viewParams);
+
+        ctx.fillStyle = '#1e293b';
+        ctx.beginPath();
+        ctx.moveTo(fl.x, fl.y);
+        ctx.lineTo(fr.x, fr.y);
+        ctx.lineTo(nr.x, nr.y);
+        ctx.lineTo(nl.x, nl.y);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(fl.x, fl.y);
+        ctx.lineTo(nl.x, nl.y);
+        ctx.moveTo(fr.x, fr.y);
+        ctx.lineTo(nr.x, nr.y);
+        ctx.stroke();
+      }
+
+      // 枕木
+      const sleeperStep = 1.6;
+      const firstSleeperM = Math.floor(distance / sleeperStep) * sleeperStep;
+      for (let m = firstSleeperM + 220; m >= distance + 2.2; m -= sleeperStep) {
+        const z = m - distance;
+        const pL = projectTrackPoint(-1.35, z, viewParams);
+        const pR = projectTrackPoint(1.35, z, viewParams);
+        const thickness = Math.max(1, 0.26 * pL.scale);
+        ctx.fillStyle = z < 35 ? '#334155' : '#1e293b';
+        ctx.fillRect(pL.x, pL.y - thickness * 0.5, pR.x - pL.x, thickness);
+      }
+
+      // 前照燈地面光束
+      const railNearL = projectTrackPoint(-0.75, 2.0, viewParams);
+      const railNearR = projectTrackPoint(0.75, 2.0, viewParams);
+      const railFarL = projectTrackPoint(-0.75, 160, viewParams);
+      const railFarR = projectTrackPoint(0.75, 160, viewParams);
+
+      const beamGrad = ctx.createLinearGradient(0, H, 0, horizonY + 10);
+      beamGrad.addColorStop(0, 'rgba(254, 240, 138, 0.14)');
+      beamGrad.addColorStop(0.6, 'rgba(254, 240, 138, 0.04)');
+      beamGrad.addColorStop(1, 'rgba(254, 240, 138, 0)');
+      ctx.fillStyle = beamGrad;
+      ctx.beginPath();
+      ctx.moveTo(railNearL.x - 95, H);
+      ctx.lineTo(railFarL.x - 18, railFarL.y);
+      ctx.lineTo(railFarR.x + 18, railFarR.y);
+      ctx.lineTo(railNearR.x + 95, H);
+      ctx.closePath();
+      ctx.fill();
+
+      // 雙軌
+      for (let i = 0; i < segmentZList.length - 1; i++) {
+        const zFar = segmentZList[i];
+        const zNear = segmentZList[i + 1];
+        const fl = projectTrackPoint(-0.75, zFar, viewParams);
+        const fr = projectTrackPoint(0.75, zFar, viewParams);
+        const nl = projectTrackPoint(-0.75, zNear, viewParams);
+        const nr = projectTrackPoint(0.75, zNear, viewParams);
+
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(fl.x, fl.y);
+        ctx.lineTo(nl.x, nl.y);
+        ctx.moveTo(fr.x, fr.y);
+        ctx.lineTo(nr.x, nr.y);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(fl.x, fl.y);
+        ctx.lineTo(nl.x, nl.y);
+        ctx.moveTo(fr.x, fr.y);
+        ctx.lineTo(nr.x, nr.y);
+        ctx.stroke();
+      }
+
+      // 6. 沿途枋寮在地風景（芒果樹、椰子樹、海釣漁船與漁港燈塔）
+      const objStep = 24;
+      const startObjM = Math.floor(distance / objStep) * objStep;
+      for (let m = startObjM + 230; m >= distance + 2.2; m -= objStep) {
+        const z = m - distance;
+        drawFangliaoScenery(m, z, viewParams);
+      }
+
+      if (distance < 740 && distance > 420) {
+        drawFangliaoHarborLandmark(620 - distance, viewParams);
+      }
+
+      // 7. 900m 進站限速 40 號誌牌
+      if (SPEED_LIMIT_ZONE_START - distance > 2.0 && SPEED_LIMIT_ZONE_START - distance < 250) {
+        drawSpeedLimitSign(SPEED_LIMIT_ZONE_START - distance, viewParams);
+      }
+
+      // 8. 起點「建興國小站」與終點「三村集會所站」透視月台
+      drawPerspectiveStation(0, '🏫 建興國小站', '#34d399', viewParams);
+      drawPerspectiveStation(TOTAL_DISTANCE, '🏛️ 三村集會所站', '#fbbf24', viewParams);
+
+      // 9. 煞車火花特效
+      sparks.forEach(s => {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, s.life * 2.5);
+        ctx.fillStyle = s.color;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      });
+
+      ctx.restore();
+
+      // 10. 繪製寫實電聯車司機室窗框與司機台儀表板
+      drawRealisticDriverDesk(viewParams);
+    }
+
+    function drawFangliaoScenery(worldM, z, viewParams) {
+      if (worldM < 0 || worldM > TOTAL_DISTANCE + 80) return;
+
+      const seawallBase = projectTrackPoint(-3.2, z, viewParams);
+      const swScale = seawallBase.scale;
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(seawallBase.x - 0.45 * swScale, seawallBase.y - 0.55 * swScale, 0.9 * swScale, 0.55 * swScale);
+
+      if (Math.abs(worldM) % 48 === 0 && z > 18) {
+        const boatXOffset = -11 - ((Math.abs(worldM) / 48) % 3) * 5;
+        const boatPos = projectTrackPoint(boatXOffset, z, viewParams);
+        const bScale = boatPos.scale;
+        const bW = Math.max(8, 2.2 * bScale);
+        const bH = Math.max(4, 0.75 * bScale);
+
+        ctx.fillStyle = '#e2e8f0';
+        ctx.beginPath();
+        ctx.moveTo(boatPos.x - bW * 0.55, boatPos.y);
+        ctx.lineTo(boatPos.x + bW * 0.55, boatPos.y);
+        ctx.lineTo(boatPos.x + bW * 0.35, boatPos.y + bH);
+        ctx.lineTo(boatPos.x - bW * 0.4, boatPos.y + bH);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#0284c7';
+        ctx.fillRect(boatPos.x - bW * 0.15, boatPos.y - bH * 0.7, bW * 0.35, bH * 0.7);
+        ctx.fillStyle = '#fbbf24';
+        ctx.beginPath();
+        ctx.arc(boatPos.x, boatPos.y - bH * 0.95, Math.max(1.5, 0.16 * bScale), 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      const nearStartStation = Math.abs(worldM - 0) < 42;
+      const nearEndStation = Math.abs(worldM - TOTAL_DISTANCE) < 55;
+      if (!nearStartStation && !nearEndStation) {
+        const treeBase = projectTrackPoint(4.4, z, viewParams);
+        const tScale = treeBase.scale;
+
+        if (Math.abs(worldM) % 48 === 24) {
+          const trunkH = 3.2 * tScale;
+          ctx.strokeStyle = '#78350f';
+          ctx.lineWidth = Math.max(2, 0.22 * tScale);
+          ctx.beginPath();
+          ctx.moveTo(treeBase.x, treeBase.y);
+          ctx.quadraticCurveTo(treeBase.x + 0.3 * tScale, treeBase.y - trunkH * 0.5, treeBase.x - 0.15 * tScale, treeBase.y - trunkH);
+          ctx.stroke();
+
+          ctx.strokeStyle = '#15803d';
+          ctx.lineWidth = Math.max(1.5, 0.16 * tScale);
+          const crownX = treeBase.x - 0.15 * tScale;
+          const crownY = treeBase.y - trunkH;
+          for (let a = -2.4; a <= 0.6; a += 0.6) {
+            ctx.beginPath();
+            ctx.moveTo(crownX, crownY);
+            ctx.quadraticCurveTo(
+              crownX + Math.cos(a) * 0.9 * tScale,
+              crownY + Math.sin(a) * 0.5 * tScale - 0.3 * tScale,
+              crownX + Math.cos(a) * 1.45 * tScale,
+              crownY + Math.sin(a) * 0.8 * tScale + 0.25 * tScale
+            );
+            ctx.stroke();
+          }
+        } else {
+          ctx.fillStyle = '#451a03';
+          ctx.fillRect(treeBase.x - 0.16 * tScale, treeBase.y - 1.5 * tScale, 0.32 * tScale, 1.5 * tScale);
+
+          ctx.fillStyle = '#166534';
+          ctx.beginPath();
+          ctx.arc(treeBase.x, treeBase.y - 2.2 * tScale, 1.2 * tScale, 0, Math.PI * 2);
+          ctx.arc(treeBase.x + 0.75 * tScale, treeBase.y - 1.85 * tScale, 0.9 * tScale, 0, Math.PI * 2);
+          ctx.arc(treeBase.x - 0.65 * tScale, treeBase.y - 1.9 * tScale, 0.85 * tScale, 0, Math.PI * 2);
+          ctx.fill();
+
+          if (tScale > 2.6) {
+            ctx.fillStyle = '#f97316';
+            ctx.beginPath();
+            ctx.arc(treeBase.x - 0.25 * tScale, treeBase.y - 1.9 * tScale, Math.max(2, 0.14 * tScale), 0, Math.PI * 2);
+            ctx.arc(treeBase.x + 0.55 * tScale, treeBase.y - 1.65 * tScale, Math.max(2, 0.14 * tScale), 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+    }
+
+    function drawFangliaoHarborLandmark(z, viewParams) {
+      if (z < 2.2 || z > 240) return;
+      const pos = projectTrackPoint(-14, z, viewParams);
+      const s = pos.scale;
+      if (s < 0.8) return;
+
+      const towerH = 6.5 * s;
+      const w = 1.1 * s;
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(pos.x - w * 0.5, pos.y - towerH, w, towerH);
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(pos.x - w * 0.5, pos.y - towerH * 0.75, w, towerH * 0.22);
+      ctx.fillRect(pos.x - w * 0.5, pos.y - towerH * 0.35, w, towerH * 0.22);
+
+      const lampY = pos.y - towerH - 0.35 * s;
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.arc(pos.x, lampY, Math.max(2.5, 0.35 * s), 0, Math.PI * 2);
+      ctx.fill();
+
+      if (s > 1.8) {
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.roundRect(pos.x - 42, pos.y - towerH - 34, 84, 22, 6);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = 'bold 11px "Noto Sans TC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('⚓ 枋寮漁港', pos.x, pos.y - towerH - 23);
+      }
+    }
+
+    function drawSpeedLimitSign(z, viewParams) {
+      const pos = projectTrackPoint(2.2, z, viewParams);
+      const s = pos.scale;
+      const postH = 2.6 * s;
+
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = Math.max(1.5, 0.12 * s);
+      ctx.beginPath();
+      ctx.moveTo(pos.x, pos.y);
+      ctx.lineTo(pos.x, pos.y - postH);
+      ctx.stroke();
+
+      const r = Math.max(5, 0.65 * s);
+      const cy = pos.y - postH;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(pos.x, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = Math.max(2, 0.16 * s);
+      ctx.stroke();
+
+      if (r >= 9) {
+        ctx.fillStyle = '#0f172a';
+        ctx.font = `900 ${Math.round(r * 0.95)}px "Share Tech Mono", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('40', pos.x, cy + 1);
+      }
+    }
+
+    function drawPerspectiveStation(stationMeter, label, accentColor, viewParams) {
+      const zStop = stationMeter - distance;
+      const zFar = zStop + 14;
+      const zNear = zStop - 38;
+
+      if (zFar < 2.0 || zNear > 270) return;
+
+      const drawZFar = Math.min(270, Math.max(2.1, zFar));
+      const drawZNear = Math.max(2.0, zNear);
+
+      const pFarIn = projectTrackPoint(1.55, drawZFar, viewParams);
+      const pFarOut = projectTrackPoint(5.6, drawZFar, viewParams);
+      const pNearIn = projectTrackPoint(1.55, drawZNear, viewParams);
+      const pNearOut = projectTrackPoint(5.6, drawZNear, viewParams);
+
+      const platHFar = 1.05 * pFarIn.scale;
+      const platHNear = 1.05 * pNearIn.scale;
+
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.moveTo(pFarIn.x, pFarIn.y);
+      ctx.lineTo(pFarIn.x, pFarIn.y - platHFar);
+      ctx.lineTo(pNearIn.x, pNearIn.y - platHNear);
+      ctx.lineTo(pNearIn.x, pNearIn.y);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#334155';
+      ctx.beginPath();
+      ctx.moveTo(pFarIn.x, pFarIn.y - platHFar);
+      ctx.lineTo(pFarOut.x, pFarOut.y - platHFar);
+      ctx.lineTo(pNearOut.x, pNearOut.y - platHNear);
+      ctx.lineTo(pNearIn.x, pNearIn.y - platHNear);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = Math.max(1.5, 0.14 * pNearIn.scale);
+      ctx.beginPath();
+      ctx.moveTo(pFarIn.x + 0.25 * pFarIn.scale, pFarIn.y - platHFar);
+      ctx.lineTo(pNearIn.x + 0.25 * pNearIn.scale, pNearIn.y - platHNear);
+      ctx.stroke();
+
+      const roofHFar = 4.3 * pFarIn.scale;
+      const roofHNear = 4.3 * pNearIn.scale;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+      ctx.beginPath();
+      ctx.moveTo(pFarIn.x - 0.2 * pFarIn.scale, pFarIn.y - roofHFar);
+      ctx.lineTo(pFarOut.x, pFarOut.y - roofHFar - 0.4 * pFarIn.scale);
+      ctx.lineTo(pNearOut.x, pNearOut.y - roofHNear - 0.4 * pNearIn.scale);
+      ctx.lineTo(pNearIn.x - 0.2 * pNearIn.scale, pNearIn.y - roofHNear);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = accentColor;
+      ctx.lineWidth = Math.max(2, 0.15 * pNearIn.scale);
+      ctx.beginPath();
+      ctx.moveTo(pFarIn.x - 0.2 * pFarIn.scale, pFarIn.y - roofHFar);
+      ctx.lineTo(pNearIn.x - 0.2 * pNearIn.scale, pNearIn.y - roofHNear);
+      ctx.stroke();
+
+      const zSign = Math.max(2.3, zStop + 3);
+      if (zSign >= 2.3 && zSign <= 230) {
+        const signAnchor = projectTrackPoint(3.1, zSign, viewParams);
+        const sScale = signAnchor.scale;
+        const signW = 3.2 * sScale;
+        const signH = 0.85 * sScale;
+        const signY = signAnchor.y - 3.35 * sScale;
+
+        if (signW > 24) {
+          ctx.fillStyle = '#090d16';
+          ctx.strokeStyle = accentColor;
+          ctx.lineWidth = Math.max(1.5, 0.08 * sScale);
+          ctx.beginPath();
+          ctx.roundRect(signAnchor.x - signW * 0.5, signY, signW, signH, 6);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = accentColor;
+          ctx.font = `900 ${Math.max(9, Math.round(signH * 0.48))}px "Noto Sans TC", sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, signAnchor.x, signY + signH * 0.52);
+        }
+      }
+
+      if (zStop >= 2.0 && zStop <= 215) {
+        const stopL = projectTrackPoint(-1.3, zStop, viewParams);
+        const stopR = projectTrackPoint(1.3, zStop, viewParams);
+        const lineThick = Math.max(3, 0.35 * stopL.scale);
+
+        ctx.save();
+        ctx.fillStyle = '#fb7185';
+        ctx.fillRect(stopL.x, stopL.y - lineThick * 0.5, stopR.x - stopL.x, lineThick);
+        ctx.restore();
+
+        const signPos = projectTrackPoint(1.65, zStop, viewParams);
+        const stScale = signPos.scale;
+        const boxW = Math.max(16, 1.05 * stScale);
+        const boxH = Math.max(10, 0.55 * stScale);
+        const boxY = signPos.y - 1.85 * stScale;
+
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = Math.max(1.5, 0.08 * stScale);
+        ctx.beginPath();
+        ctx.moveTo(signPos.x, signPos.y - 1.05 * stScale);
+        ctx.lineTo(signPos.x, boxY);
+        ctx.stroke();
+
+        ctx.fillStyle = '#e11d48';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = Math.max(1, 0.06 * stScale);
+        ctx.beginPath();
+        ctx.roundRect(signPos.x - boxW * 0.5, boxY - boxH * 0.5, boxW, boxH, 4);
+        ctx.fill();
+        ctx.stroke();
+
+        if (boxW >= 24) {
+          ctx.fillStyle = '#ffffff';
+          ctx.font = `900 ${Math.round(boxH * 0.56)}px "Share Tech Mono", sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('STOP', signPos.x, boxY + 1);
+        }
+      }
+    }
+
+    // 繪製寫實電聯車司機室窗框與司機台儀表板（MR/BC 氣壓表、25kV 電壓、ATP 燈號、主控／制軔把手）
+    function drawRealisticDriverDesk(viewParams) {
+      const W = canvas.width;
+      const H = canvas.height;
+      const { vpX, horizonY } = viewParams;
+
+      ctx.save();
+
+      // 前擋風玻璃頂部精簡行車資訊
+      const rem = Math.max(0, TOTAL_DISTANCE - distance);
+      ctx.fillStyle = 'rgba(11, 16, 25, 0.78)';
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.roundRect(VP_BASE_X - 115, 14, 230, 30, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = 'bold 12px "Share Tech Mono", "Noto Sans TC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`DIST ${Math.round(rem)} m  |  ${Math.round(speedKmh)} km/h`, VP_BASE_X, 29);
+
+      // 左右駕駛室 A 柱（霧面深灰／鐵道工業質感）
+      const pillarGradL = ctx.createLinearGradient(0, 0, 74, 0);
+      pillarGradL.addColorStop(0, '#070a0f');
+      pillarGradL.addColorStop(0.75, '#161f2e');
+      pillarGradL.addColorStop(1, '#334155');
+      ctx.fillStyle = pillarGradL;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(74, 0);
+      ctx.lineTo(36, H);
+      ctx.lineTo(0, H);
+      ctx.closePath();
+      ctx.fill();
+
+      const pillarGradR = ctx.createLinearGradient(W - 74, 0, W, 0);
+      pillarGradR.addColorStop(0, '#334155');
+      pillarGradR.addColorStop(0.25, '#161f2e');
+      pillarGradR.addColorStop(1, '#070a0f');
+      ctx.fillStyle = pillarGradR;
+      ctx.beginPath();
+      ctx.moveTo(W, 0);
+      ctx.lineTo(W - 74, 0);
+      ctx.lineTo(W - 36, H);
+      ctx.lineTo(W, H);
+      ctx.closePath();
+      ctx.fill();
+
+      // 前擋遮陽板
+      ctx.fillStyle = '#090d14';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(W, 0);
+      ctx.lineTo(W - 70, 12);
+      ctx.lineTo(70, 12);
+      ctx.closePath();
+      ctx.fill();
+
+      // 寫實司機台（Driver Desk）基座
+      const deskTop = H - 104;
+      const deskGrad = ctx.createLinearGradient(0, deskTop, 0, H);
+      deskGrad.addColorStop(0, '#232c3b');
+      deskGrad.addColorStop(0.18, '#161d29');
+      deskGrad.addColorStop(1, '#0a0e14');
+      ctx.fillStyle = deskGrad;
+      ctx.beginPath();
+      ctx.moveTo(0, H);
+      ctx.lineTo(24, deskTop + 14);
+      ctx.lineTo(140, deskTop);
+      ctx.lineTo(W - 140, deskTop);
+      ctx.lineTo(W - 24, deskTop + 14);
+      ctx.lineTo(W, H);
+      ctx.closePath();
+      ctx.fill();
+
+      // 司機台防眩光緣條
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(26, deskTop + 14);
+      ctx.lineTo(140, deskTop);
+      ctx.lineTo(W - 140, deskTop);
+      ctx.lineTo(W - 26, deskTop + 14);
+      ctx.stroke();
+
+      // --- 1. 左側：MR/BC 雙針氣壓表與架線電壓 (25kV) ---
+      const gaugeX = 185;
+      const gaugeY = deskTop + 54;
+      ctx.fillStyle = '#0b1018';
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(gaugeX, gaugeY, 36, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // MR 指針（綠／白，120 psi 上限）
+      const mrAngle = -2.2 + (mainReservoirPsi / 130) * 4.4;
+      ctx.save();
+      ctx.translate(gaugeX, gaugeY);
+      ctx.rotate(mrAngle);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(0, 4);
+      ctx.lineTo(0, -26);
+      ctx.stroke();
+      ctx.restore();
+
+      // BC 指針（紅，70 psi 上限）
+      const bcAngle = -2.2 + (brakeCylinderPsi / 75) * 4.4;
+      ctx.save();
+      ctx.translate(gaugeX, gaugeY);
+      ctx.rotate(bcAngle);
+      ctx.strokeStyle = '#f87171';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(0, 4);
+      ctx.lineTo(0, -22);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.fillStyle = '#f87171';
+      ctx.beginPath();
+      ctx.arc(gaugeX, gaugeY, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = 'bold 10px "Share Tech Mono", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(`MR: ${Math.round(mainReservoirPsi)} psi`, gaugeX + 46, deskTop + 34);
+      ctx.fillStyle = '#fca5a5';
+      ctx.fillText(`BC: ${Math.round(brakeCylinderPsi)} psi`, gaugeX + 46, deskTop + 52);
+      ctx.fillStyle = '#fde047';
+      ctx.fillText(`CAT: ${lineVoltageKv.toFixed(1)} kV`, gaugeX + 46, deskTop + 70);
+
+      // --- 2. 中左：ATP 號誌指示燈組 ---
+      const speedLimitNow = distance >= SPEED_LIMIT_ZONE_START ? APPROACH_SPEED_LIMIT : NORMAL_SPEED_LIMIT;
+      const overSpeed = speedKmh > speedLimitNow;
+      const lampBoxX = 395;
+      const lampBoxY = deskTop + 22;
+
+      ctx.fillStyle = '#0b1018';
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(lampBoxX, lampBoxY, 175, 64, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      const lamps = [
+        { label: 'ATP 監控', active: gameState === 'playing', color: '#22c55e' },
+        { label: '超速警告', active: overSpeed, color: '#ef4444' },
+        { label: '緊軔作用', active: controls.brake && speedKmh > 0.5, color: '#f97316' }
+      ];
+      lamps.forEach((l, idx) => {
+        const lx = lampBoxX + 28 + idx * 58;
+        const ly = lampBoxY + 24;
+        ctx.fillStyle = l.active ? l.color : '#1e293b';
+        ctx.beginPath();
+        ctx.arc(lx, ly, 8, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = 'bold 9.5px "Noto Sans TC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(l.label, lx, ly + 22);
+      });
+
+      // --- 3. 中右：司機台主控／制軔桿 (Master Controller) ---
+      const handleX = 645;
+      const handleY = deskTop + 56;
+      const notchAngle = controls.accel ? -0.45 : (controls.brake ? 0.5 : (controls.decel ? 0.22 : 0));
+
+      ctx.fillStyle = '#0f172a';
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(handleX - 42, deskTop + 20, 84, 68, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.save();
+      ctx.translate(handleX, handleY + 12);
+      ctx.rotate(notchAngle);
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(0, -32);
+      ctx.stroke();
+
+      // 司機握柄（黑色膠柄與紅色死人握把／制軔扣）
+      ctx.fillStyle = '#1e293b';
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(-14, -42, 28, 12, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = 'bold 10px "Noto Sans TC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('主控／軔桿', handleX, deskTop + 82);
+
+      // --- 4. 右側：路線坡度與速限資訊屏 ---
+      const infoX = 720;
+      const curv = getCurveAt(distance);
+      const grade = getGradeAt(distance);
+      const turnDir = curv > 0.00018 ? '右彎' : (curv < -0.00018 ? '左彎' : '直道');
+      const slopePct = (grade * 100).toFixed(1);
+
+      ctx.fillStyle = '#0b1018';
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(infoX, deskTop + 22, 200, 64, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = 'bold 12px "Share Tech Mono", "Noto Sans TC", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(`線型: ${turnDir}  坡度: ${slopePct}%`, infoX + 12, deskTop + 44);
+
+      ctx.fillStyle = overSpeed ? '#f87171' : '#fbbf24';
+      ctx.fillText(
+        overSpeed ? `超速! 限速 ${speedLimitNow} km/h` : `目標速限: ${speedLimitNow} km/h`,
+        infoX + 12,
+        deskTop + 68
+      );
+
+      ctx.restore();
+    }
+
+    // ==========================================
+    // 7. 主迴圈
+    // ==========================================
+    function loop(timestamp) {
+      const dt = Math.min(0.05, (timestamp - lastTimestamp) / 1000 || 0.016);
+      lastTimestamp = timestamp;
+
+      updatePhysics(dt);
+      updateHUD();
+      updateMotorSound(speedKmh, controls.accel);
+      drawScene();
+
+      requestAnimationFrame(loop);
+    }
+
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
